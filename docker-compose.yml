@@ -1,0 +1,13 @@
+services:
+  web:
+    build: .
+    image: circulating-water-meter-check:latest
+    container_name: circulating-water-meter-check
+    ports:
+      - "8000:8000"
+    environment:
+      # SQLite 数据库文件放在挂载卷中，容器重建后试验数据仍保留
+      DB_PATH: /app/data/circulating_water.db
+    volumes:
+      - ./data:/app/data
+    restart: unless-stopped

@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% block title %}上传/更换 CSV · {{ exp.name }}{% endblock %}
+{% block content %}
+<section class="page-head">
+  <div>
+    <p class="breadcrumb"><a href="{{ url_for('index') }}">试验列表</a> /
+      <a href="{{ url_for('experiment_detail', exp_id=exp.id) }}">{{ exp.name }}</a> / 上传 CSV</p>
+    <h1>按轮上传或更换 CSV</h1>
+    <p class="subtitle">CSV 为长表格式：每行一条 <span class="mono">meter,表号,读数</span>
+      或 <span class="mono">node,节点,净补水量</span>。轮次号已存在时即为<b>更换</b>该轮；
+      上传后按当前标定倍率逐节点配平，<b>配不平的新报整份退回</b>，不覆盖原轮次、不动结论。</p>
+  </div>
+  <div class="head-actions">
+    <a class="btn" href="{{ url_for('csv_template', exp_id=exp.id) }}">下载空白模板</a>
+    <a class="btn btn-ghost" href="{{ url_for('experiment_detail', exp_id=exp.id) }}">返回试验页</a>
+  </div>
+</section>
+
+<div class="upload-layout">
+  <section class="card">
+    <h2>选择轮次与文件</h2>
+    <form method="post" action="{{ url_for('upload_csv', exp_id=exp.id) }}"
+          enctype="multipart/form-data" class="upload-form">
+      <label class="field">
+        <span>轮次号 *（整数；填写已有轮次号 = 更换该轮 CSV）</span>
+        <input type="number" name="round_no" min="1" step="1" value="{{ preset_round }}" required>
+      </label>
+      <label class="field">
+        <span>CSV 文件 *（UTF-8 或 GB18030，≤ 4 MB）</span>
+        <input type="file" name="csv_file" accept=".csv,text/csv" required>
+      </label>
+      <div class="form-actions">
+        <button class="btn btn-primary btn-large" type="submit">上传并校验配平</button>
+      </div>
+    </form>
+    {% if rounds %}
+    <div class="existing-rounds">
+      <h3>已有轮次（点击可直接更换）</h3>
+      <div class="chip-row">
+        {% for r in rounds %}
+        <a class="chip" href="{{ url_for('upload_page', exp_id=exp.id, round_no=r.round_no) }}">
+          第 {{ r.round_no }} 轮 · {{ r.source }}{% if r.filename %} · {{ r.filename }}{% endif %}
+        </a>
+        {% endfor %}
+      </div>
+    </div>
+    {% endif %}
+  </section>
+
+  <section class="card">
+    <h2>CSV 格式与样例</h2>
+    <pre class="csv-sample">kind,code,value
+meter,{% if segments %}{{ segments[0].meter_no }}{% else %}M01{% endif %},1000
+node,{% if nodes %}{{ nodes[0] }}{% else %}N1{% endif %},0
+meter,{% if segments|length > 1 %}{{ segments[1].meter_no }}{% else %}M02{% endif %},400
+node,{% if nodes|length > 1 %}{{ nodes[1] }}{% else %}N2{% endif %},-30</pre>
+    <p class="muted small">表头也接受中文 <span class="mono">类型,编号,数值</span>；
+      类型写 <span class="mono">水表/表/meter</span> 或 <span class="mono">节点/node</span>。
+      本试验台账要求包含全部 {{ segments|length }} 只表与 {{ nodes|length }} 个节点各一行。</p>
+    <h3>随应用附带的样例文件</h3>
+    <ul class="sample-list">
+      {% for f in sample_files %}
+      <li>
+        <a href="{{ url_for('sample_file', filename=f.name) }}">⬇ {{ f.name }}</a>
+        <span class="muted small">{{ f.desc }}</span>
+      </li>
+      {% endfor %}
+    </ul>
+    <p class="muted small">提示：先下载 <span class="mono">round_4_bad.csv</span> 上传到第 4 轮，
+      可看到“按标定倍率无法配平 → 已退回”；再上传 <span class="mono">round_4_good.csv</span> 可看到接受并刷新分析。</p>
+  </section>
+</div>
+{% endblock %}

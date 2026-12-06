@@ -1,0 +1,13 @@
+﻿kind,code,value
+meter,M01,1100
+meter,M02,440
+meter,M03,220
+meter,M04,678
+meter,M05,360
+meter,M06,1100
+meter,M07,440
+node,N1,0
+node,N2,0
+node,N3,18
+node,N4,10
+node,N5,-28

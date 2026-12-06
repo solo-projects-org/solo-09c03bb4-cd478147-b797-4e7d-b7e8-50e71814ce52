@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{% block title %}{{ '编辑第 ' + (round_no|string) + ' 轮' if mode == 'edit' else '录入第 ' + (round_no|string) + ' 轮' }} · {{ exp.name }}{% endblock %}
+{% block content %}
+<section class="page-head">
+  <div>
+    <p class="breadcrumb"><a href="{{ url_for('index') }}">试验列表</a> /
+      <a href="{{ url_for('experiment_detail', exp_id=exp.id) }}">{{ exp.name }}</a> /
+      {{ '更换/修改第 ' ~ round_no ~ ' 轮' if mode == 'edit' else '新增第 ' ~ round_no ~ ' 轮' }}</p>
+    <h1>{{ '修改第 ' ~ round_no ~ ' 轮读数与净补水量' if mode == 'edit' else '录入第 ' ~ round_no ~ ' 轮' }}</h1>
+    <p class="subtitle">所有数值均为<b>整数升</b>。表读数 ≥ 0；节点净补水量 = 补水 − 外排，可为负数。
+      保存时按各表<b>当前标定倍率</b>逐节点校验：校正流出 − 校正流入 = 净补水；不平则整份退回、不保存。</p>
+  </div>
+  <div class="head-actions">
+    <a class="btn" href="{{ url_for('upload_page', exp_id=exp.id, round_no=round_no) }}">改为上传 CSV</a>
+    <a class="btn btn-ghost" href="{{ url_for('experiment_detail', exp_id=exp.id) }}">返回试验页</a>
+  </div>
+</section>
+
+{% if errors %}
+  <div class="flash flash-danger"><span class="flash-icon">✕</span><span>{{ errors[0] }}</span></div>
+{% endif %}
+
+<form method="post"
+      action="{{ url_for('update_round', exp_id=exp.id, rid=round_row.id) if mode == 'edit' else url_for('create_round', exp_id=exp.id) }}">
+  <section class="card">
+    <div class="card-head"><h2>各表读数</h2><span class="muted small">读数 × 标定倍率 = 校正水量</span></div>
+    {% if mode == 'new' %}
+      <label class="field inline-field"><span>轮次号 *</span>
+        <input type="number" name="round_no" min="1" step="1" value="{{ round_no }}" required></label>
+    {% else %}
+      <input type="hidden" name="round_no" value="{{ round_no }}">
+    {% endif %}
+    <div class="table-wrap">
+    <table class="data-table entry-table">
+      <thead><tr><th>表号</th><th>管段方向</th><th>标定倍率</th><th>读数（整数升）</th></tr></thead>
+      <tbody>
+      {% for seg in segments %}
+        <tr>
+          <td class="mono strong">{{ seg.meter_no }}</td>
+          <td class="mono">{{ seg.start_node }} → {{ seg.end_node }}</td>
+          <td class="mono">{{ seg.cal | frac }} <span class="muted">({{ seg.cal | dec }})</span></td>
+          <td><input type="number" name="reading_{{ seg.id }}" min="0" step="1"
+                     value="{{ reading_values.get(seg.id, '0') }}" required inputmode="numeric"
+                     class="liters-input"></td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-head"><h2>各节点净补水量</h2><span class="muted small">补水减外排，整数升，可为负</span></div>
+    <div class="table-wrap">
+    <table class="data-table entry-table">
+      <thead><tr><th>节点</th><th>净补水量（整数升）</th><th>说明</th></tr></thead>
+      <tbody>
+      {% for node in nodes %}
+        <tr>
+          <td class="mono strong">{{ node }}</td>
+          <td>
+            <input type="hidden" name="node" value="{{ node }}">
+            <input type="number" name="makeup_{{ loop.index0 }}" step="1"
+                   value="{{ makeup_values.get(node, '0') }}" required inputmode="numeric"
+                   class="liters-input">
+          </td>
+          <td class="muted small">正数=净补水，负数=净外排</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+  </section>
+
+  <div class="form-actions sticky-actions">
+    <button class="btn btn-primary btn-large" type="submit">保存并按标定倍率校验配平</button>
+    <a class="btn btn-ghost" href="{{ url_for('experiment_detail', exp_id=exp.id) }}">取消</a>
+  </div>
+</form>
+{% endblock %}

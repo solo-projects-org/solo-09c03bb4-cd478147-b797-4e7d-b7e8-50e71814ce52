@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}循环水水表倍率核查台{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<header class="topbar">
+  <div class="container topbar-inner">
+    <a class="brand" href="{{ url_for('index') }}">
+      <span class="brand-mark">水</span>
+      <span>循环水试验 · 水表标定倍率核查台</span>
+    </a>
+    <nav class="nav">
+      <a href="{{ url_for('index') }}">试验列表</a>
+      <a href="{{ url_for('method') }}">判定方法与规则</a>
+      <a href="{{ url_for('healthz') }}" target="_blank">健康检查</a>
+    </nav>
+  </div>
+</header>
+
+<main class="container">
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {% if messages %}
+      <section class="flashes">
+        {% for category, message in messages %}
+          <div class="flash flash-{{ category }}">
+            <span class="flash-icon">
+              {% if category == 'success' %}✓{% elif category == 'danger' %}✕{% elif category == 'warning' %}!{% else %}i{% endif %}
+            </span>
+            <span>{{ message }}</span>
+          </div>
+        {% endfor %}
+      </section>
+    {% endif %}
+  {% endwith %}
+
+  {% block content %}{% endblock %}
+</main>
+
+<footer class="footer">
+  <div class="container">
+    水量平衡按 <strong>分数精确运算</strong>（Fraction）判定，不使用浮点近似 ·
+    读数与净补水量均为整数升 · 数据保存在本机 SQLite
+  </div>
+</footer>
+</body>
+</html>

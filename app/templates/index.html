@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block title %}试验列表 · 循环水水表倍率核查台{% endblock %}
+{% block content %}
+<section class="page-head">
+  <div>
+    <h1>循环水试验归档前核查</h1>
+    <p class="subtitle">
+      按轮录入/上传各水表读数与各节点净补水量（补水减外排，整数升），
+      以标定倍率（正分数）折算校正水量并逐节点配平；
+      系统逐表判定倍率能否由各轮平衡数据<b>唯一确定</b>，
+      对不能定值的表给出全正、改值后仍配平的替代示例，提示用标准容器复测。
+    </p>
+  </div>
+  <a class="btn btn-primary" href="#new-experiment">＋ 新建试验</a>
+</section>
+
+<section class="card" id="new-experiment">
+  <h2>新建试验</h2>
+  <form method="post" action="{{ url_for('create_experiment') }}" class="form-grid">
+    <label class="field span-2">
+      <span>试验名称 <em>*</em></span>
+      <input type="text" name="name" required maxlength="120" placeholder="例如：2026 年冬季循环水归档试验">
+    </label>
+    <label class="field span-2">
+      <span>说明（可选）</span>
+      <textarea name="description" rows="2" maxlength="500" placeholder="试验装置、批次、备注等"></textarea>
+    </label>
+    <div class="form-actions">
+      <button class="btn btn-primary" type="submit">创建试验并配置管段</button>
+    </div>
+  </form>
+</section>
+
+<h2 class="section-title">试验列表（{{ cards|length }}）</h2>
+{% if cards %}
+<div class="exp-grid">
+  {% for c in cards %}
+  <a class="exp-card" href="{{ url_for('experiment_detail', exp_id=c.exp.id) }}">
+    <div class="exp-card-head">
+      <h3>{{ c.exp.name }}</h3>
+      <span class="muted small">{{ c.exp.created_at }}</span>
+    </div>
+    {% if c.exp.description %}<p class="exp-desc">{{ c.exp.description }}</p>{% endif %}
+    <div class="stat-row">
+      <div class="stat"><b>{{ c.n_seg }}</b><span>水表/管段</span></div>
+      <div class="stat"><b>{{ c.n_round }}</b><span>已接受轮次</span></div>
+      <div class="stat stat-ok"><b>{{ c.n_unique }}</b><span>倍率可定值</span></div>
+      <div class="stat {% if c.n_ambiguous %}stat-warn{% endif %}">
+        <b>{{ c.n_ambiguous }}</b><span>待标准容器复测</span>
+      </div>
+    </div>
+    <div class="exp-card-foot">
+      {% if c.n_round == 0 %}
+        <span class="badge badge-muted">尚无轮次数据</span>
+      {% elif c.n_ambiguous == 0 %}
+        <span class="badge badge-ok">全部表倍率可唯一确定</span>
+      {% else %}
+        <span class="badge badge-warn">{{ c.n_ambiguous }} 只表倍率不能唯一确定</span>
+      {% endif %}
+      <span class="link-more">进入核查 →</span>
+    </div>
+  </a>
+  {% endfor %}
+</div>
+{% else %}
+<div class="card empty">
+  <p>还没有试验。可先 <a href="{{ url_for('method') }}">阅读判定规则</a>，或新建一个试验；
+  Docker Compose 启动后会自动载入带样例的“循环水系统归档核查样例”。</p>
+</div>
+{% endif %}
+{% endblock %}

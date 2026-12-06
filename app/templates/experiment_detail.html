@@ -1,0 +1,307 @@
+{% extends "base.html" %}
+{% block title %}{{ exp.name }} · 倍率核查{% endblock %}
+{% block content %}
+<section class="page-head">
+  <div>
+    <p class="breadcrumb"><a href="{{ url_for('index') }}">试验列表</a> / {{ exp.name }}</p>
+    <h1>{{ exp.name }}</h1>
+    {% if exp.description %}<p class="subtitle">{{ exp.description }}</p>{% endif %}
+    <p class="muted small">创建时间：{{ exp.created_at }}</p>
+  </div>
+  <div class="head-actions">
+    <a class="btn btn-primary" href="{{ url_for('upload_page', exp_id=exp.id) }}">⇪ 上传 / 更换 CSV</a>
+    <a class="btn" href="{{ url_for('new_round', exp_id=exp.id) }}">✎ 手工填一轮</a>
+    <a class="btn btn-ghost" href="{{ url_for('csv_template', exp_id=exp.id) }}">下载 CSV 模板</a>
+  </div>
+</section>
+
+{# ---------------- 汇总卡片 ---------------- #}
+<section class="stat-cards">
+  <div class="stat-card"><span class="stat-num">{{ analysis.n_meters }}</span><span class="stat-label">登记水表 / 管段</span></div>
+  <div class="stat-card"><span class="stat-num">{{ analysis.n_rounds }}</span><span class="stat-label">已接受轮次</span></div>
+  <div class="stat-card"><span class="stat-num">{{ analysis.n_nodes }}</span><span class="stat-label">节点</span></div>
+  <div class="stat-card"><span class="stat-num">{{ analysis.rank }}<small>/{{ analysis.n_rows }}</small></span><span class="stat-label">方程矩阵秩 / 方程数</span></div>
+  <div class="stat-card stat-card-ok"><span class="stat-num">{{ analysis.meters | selectattr('unique') | list | length }}</span><span class="stat-label">倍率可唯一确定</span></div>
+  <div class="stat-card {% if analysis.ambiguous %}stat-card-warn{% endif %}">
+    <span class="stat-num">{{ analysis.ambiguous | length }}</span><span class="stat-label">不能定值 · 需标准容器复测</span>
+  </div>
+</section>
+
+{% if not analysis.consistent %}
+<div class="flash flash-danger"><span class="flash-icon">✕</span>
+  <span>全部已接受轮次组成的线性方程组互不相容，请检查数据或管段台账（正常流程下被退回的新报不会入库，不应出现此状态）。</span></div>
+{% endif %}
+{% if not analysis.cal_feasible %}
+<div class="flash flash-warning"><span class="flash-icon">!</span>
+  <span>存在已存轮次按当前标定倍率不能配平；以下反例以标定倍率为基点构造，当前无法保证严格正可行解，请先核对管段标定倍率。</span></div>
+{% endif %}
+{% if not analysis.has_rounds %}
+<div class="flash flash-info"><span class="flash-icon">i</span>
+  <span>该试验还没有任何轮次：请先 <a href="{{ url_for('upload_page', exp_id=exp.id) }}">上传 CSV</a>
+    或 <a href="{{ url_for('new_round', exp_id=exp.id) }}">手工录入</a> 至少一轮数据，系统才能判定各表倍率是否可唯一确定。</span></div>
+{% endif %}
+
+{# ---------------- 归档结论 ---------------- #}
+<section class="card" id="conclusion">
+  <div class="card-head">
+    <h2>归档结论</h2>
+    <span class="muted small">退回的新报只记入日志，不会修改本试验数据与此处结论</span>
+  </div>
+  <form method="post" action="{{ url_for('save_conclusion', exp_id=exp.id) }}">
+    <textarea name="conclusion" rows="4" class="conclusion-box"
+      placeholder="填写归档结论（可保存系统自动核查结论后再人工补充）…">{{ exp.conclusion }}</textarea>
+    <div class="form-actions">
+      <button class="btn btn-primary" type="submit">保存归档结论</button>
+    </div>
+  </form>
+  <div class="auto-conclusion">
+    <strong>当前数据自动核查结论：</strong>
+    {% if analysis.n_rounds == 0 %}
+      尚未录入任何轮次，无法判定。
+    {% elif analysis.ambiguous %}
+      矩阵零空间维数为 {{ analysis.nullity }}；表
+      <b class="warn-text">{{ analysis.ambiguous | map(attribute='segment.meter_no') | join('、') }}</b>
+      的倍率不能由现有各轮平衡方程唯一确定，归档前须用标准容器复测；
+      其余表（{{ analysis.meters | selectattr('unique') | map(attribute='segment.meter_no') | join('、') }}）
+      的倍率可唯一确定且与标定倍率一致。
+    {% else %}
+      全部 {{ analysis.n_meters }} 只表的倍率均可由各轮平衡方程唯一确定，且定值与标定倍率一致。
+    {% endif %}
+  </div>
+</section>
+
+{# ---------------- 管段台账 ---------------- #}
+<section class="card" id="segments">
+  <div class="card-head"><h2>管段台账（表号 · 起终节点 · 标定倍率）</h2>
+    <span class="muted small">标定倍率为正分数，如 3/2、5/4、1/2</span>
+  </div>
+
+  <form method="post" action="{{ url_for('add_segment', exp_id=exp.id) }}" class="segment-add">
+    <input type="text" name="meter_no" required placeholder="表号，如 M08" aria-label="表号">
+    <input type="text" name="start_node" required placeholder="起节点，如 N1" aria-label="起节点">
+    <span class="arrow">→</span>
+    <input type="text" name="end_node" required placeholder="终节点，如 N2" aria-label="终节点">
+    <input type="text" name="cal" required placeholder="标定倍率 如 3/2" aria-label="标定倍率" class="cal-input">
+    <button class="btn btn-primary" type="submit">添加管段</button>
+  </form>
+
+  <div class="table-wrap">
+  <table class="data-table">
+    <thead><tr>
+      <th>表号</th><th>管段方向</th><th>标定倍率（分数）</th><th>十进制</th><th>判定</th><th>操作</th>
+    </tr></thead>
+    <tbody>
+    {% for ma in analysis.meters %}
+      {% set seg = ma.segment %}
+      <tr class="{% if not ma.unique %}row-warn{% endif %}">
+        <td class="mono strong">{{ seg.meter_no }}</td>
+        <td class="mono">{{ seg.start_node }} → {{ seg.end_node }}</td>
+        <td class="mono">{{ seg.cal | frac }}</td>
+        <td class="mono muted">{{ seg.cal | dec }}</td>
+        <td>
+          {% if ma.unique %}
+            <span class="badge badge-ok">✓ 倍率可唯一确定</span>
+            <div class="cell-note">定值 {{ ma.determined | frac }}，与标定一致</div>
+          {% elif not analysis.has_rounds %}
+            <span class="badge badge-muted">尚无轮次 · 待数据判定</span>
+            <div class="cell-note">录入轮次后自动分析</div>
+          {% else %}
+            <span class="badge badge-warn">⚠ 不能唯一确定</span>
+            <div class="cell-note">需标准容器复测（见下方示例）</div>
+          {% endif %}
+        </td>
+        <td class="row-actions">
+          <details class="inline-edit">
+            <summary>编辑</summary>
+            <form method="post" action="{{ url_for('edit_segment', exp_id=exp.id, sid=seg.id) }}"
+                  class="inline-form">
+              <label>表号 <input name="meter_no" value="{{ seg.meter_no }}" required></label>
+              <label>起节点 <input name="start_node" value="{{ seg.start_node }}" required></label>
+              <label>终节点 <input name="end_node" value="{{ seg.end_node }}" required></label>
+              <label>标定倍率 <input name="cal" value="{{ seg.cal | frac }}" required></label>
+              <button class="btn btn-small btn-primary" type="submit">保存修改</button>
+            </form>
+            <form method="post" action="{{ url_for('delete_segment', exp_id=exp.id, sid=seg.id) }}"
+                  onsubmit="return confirm('确认删除管段 {{ seg.meter_no }}？若其读数参与配平，系统将拒绝删除。');">
+              <button class="btn btn-small btn-danger" type="submit">删除该管段</button>
+            </form>
+          </details>
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</section>
+
+{# ---------------- 替代配平示例 ---------------- #}
+{% for ma in analysis.meters if not ma.unique and ma.alternative %}
+  {% set alt = ma.alternative %}
+  {% set target_j = analysis.meters.index(ma) %}
+  <section class="card example-card" id="example-{{ ma.segment.id }}">
+    <div class="card-head">
+      <h2>替代配平示例 · 针对表 <span class="warn-text">{{ ma.segment.meter_no }}</span></h2>
+      <span class="badge badge-warn">该表倍率不能由现有数据唯一确定</span>
+    </div>
+    {% if alt %}
+    <p class="example-lead">
+      保持全部 {{ analysis.n_rounds }} 轮、{{ analysis.n_nodes }} 个节点方程不变，
+      取平衡方程零空间方向 <span class="mono">z = ({{ alt.z | map('frac') | join(', ') }})</span>
+      （分量顺序：{{ analysis.meters | map(attribute='segment.meter_no') | join('、') }}），
+      以标定倍率向量为基点取步长 <span class="mono">λ = {{ alt.lambda | frac }}</span>，
+      得到下列<b>全正</b>倍率方案；其中目标表
+      <b class="warn-text">{{ ma.segment.meter_no }}</b> 的倍率由标定值
+      <span class="mono">{{ ma.segment.cal | frac }}</span> 改为
+      <span class="mono strong">{{ alt.k_alt[target_j] | frac }}</span>
+      （十进制 {{ alt.k_alt[target_j] | dec }}），与标定值不同。
+    </p>
+    <div class="table-wrap">
+    <table class="data-table alt-table">
+      <thead><tr><th>表号</th><th>管段方向</th><th>标定倍率</th><th>示例倍率（正分数）</th><th>示例十进制</th><th>变化</th></tr></thead>
+      <tbody>
+      {% for m2 in analysis.meters %}
+        {% set j = loop.index0 %}
+        {% set is_target = m2.segment.id == ma.segment.id %}
+        <tr class="{% if is_target %}row-target{% endif %}">
+          <td class="mono strong">{{ m2.segment.meter_no }}{% if is_target %} <span class="badge badge-warn">本示例目标表</span>{% endif %}</td>
+          <td class="mono">{{ m2.segment.start_node }} → {{ m2.segment.end_node }}</td>
+          <td class="mono">{{ m2.segment.cal | frac }}</td>
+          <td class="mono strong">{{ alt.k_alt[j] | frac }}</td>
+          <td class="mono muted">{{ alt.k_alt[j] | dec }}</td>
+          <td class="mono {% if alt.k_alt[j] != m2.segment.cal %}warn-text{% else %}muted{% endif %}">
+            {% if alt.k_alt[j] != m2.segment.cal %}
+              {{ m2.segment.cal | frac }} → {{ alt.k_alt[j] | frac }}
+              （Δ = {{ (alt.k_alt[j] - m2.segment.cal) | frac }}）
+            {% else %}不变{% endif %}
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+    <div class="verify-box">
+      <p><strong>配平复核（精确分数代入，残差必须为 0）：</strong></p>
+      <ul class="verify-list">
+        {% for vr in alt.verify_rounds %}
+          <li>
+            第 {{ vr.round_no }} 轮：
+            {% if vr.balanced %}<span class="badge badge-ok">全部节点残差 = 0，配平通过</span>
+            {% else %}<span class="badge badge-danger">未配平 {{ vr.bad }}</span>{% endif %}
+          </li>
+        {% endfor %}
+      </ul>
+      <p class="muted small">全方程最大绝对残差：{{ alt.equation_residual_max | frac }}（Fraction 精确校验）；
+        所有示例倍率均 &gt; 0。该方案仅用于证明“数据不能唯一定值”，<b>不会</b>改写台账中的标定倍率；
+        {{ ma.segment.meter_no }} 归档前仍应使用标准容器实测标定。</p>
+    </div>
+    {% else %}
+    <p class="flash flash-warning">当前标定倍率下历史轮次未全部配平，无法以标定值为基点构造正解反例；请先恢复数据一致性。</p>
+    {% endif %}
+  </section>
+{% endfor %}
+
+{# ---------------- 轮次 ---------------- #}
+<section class="card" id="rounds">
+  <div class="card-head">
+    <h2>各轮数据与配平核算（{{ round_views|length }} 轮）</h2>
+    <a class="btn btn-small" href="{{ url_for('new_round', exp_id=exp.id) }}">＋ 新增轮次</a>
+  </div>
+  {% if not round_views %}
+    <div class="empty">尚无轮次。可 <a href="{{ url_for('upload_page', exp_id=exp.id) }}">上传 CSV</a>
+      或 <a href="{{ url_for('new_round', exp_id=exp.id) }}">手工录入</a>。</div>
+  {% endif %}
+  {% for rv in round_views %}
+  <div class="round-block">
+    <div class="round-head">
+      <div class="round-title">
+        <h3>第 {{ rv.row.round_no }} 轮</h3>
+        <span class="badge {% if rv.report.balanced %}badge-ok{% else %}badge-danger{% endif %}">
+          {% if rv.report.balanced %}✓ 按标定倍率逐节点配平{% else %}✕ 标定倍率下未配平{% endif %}
+        </span>
+        <span class="badge badge-muted">{{ 'CSV 上传/更换' if rv.row.source == 'csv' else '手工录入' }}</span>
+        {% if rv.row.filename %}<span class="muted small">文件：{{ rv.row.filename }}</span>{% endif %}
+        <span class="muted small">{{ rv.row.created_at }}</span>
+      </div>
+      <div class="round-actions">
+        <a class="btn btn-small" href="{{ url_for('edit_round', exp_id=exp.id, rid=rv.row.id) }}">填写/修改读数</a>
+        <a class="btn btn-small" href="{{ url_for('upload_page', exp_id=exp.id, round_no=rv.row.round_no) }}">更换 CSV</a>
+        {% if rv.row.csv_text %}
+          <a class="btn btn-small btn-ghost" href="{{ url_for('round_csv_download', exp_id=exp.id, rid=rv.row.id) }}">下载原 CSV</a>
+        {% endif %}
+        <form method="post" action="{{ url_for('delete_round', exp_id=exp.id, rid=rv.row.id) }}"
+              onsubmit="return confirm('确认删除第 {{ rv.row.round_no }} 轮及其全部读数/补水数据？');">
+          <button class="btn btn-small btn-danger" type="submit">删除</button>
+        </form>
+      </div>
+    </div>
+    <details class="round-detail" {% if loop.first %}open{% endif %}>
+      <summary>查看读数校正量与逐节点残差</summary>
+      <div class="two-col">
+        <div>
+          <table class="data-table compact">
+            <thead><tr><th>表号</th><th>读数(升)</th><th>标定倍率</th><th>校正水量(升)</th></tr></thead>
+            <tbody>
+            {% for r in rv.readings %}
+              <tr>
+                <td class="mono strong">{{ r.seg.meter_no }}</td>
+                <td class="mono">{{ r.liters }}</td>
+                <td class="mono">{{ r.seg.cal | frac }}</td>
+                <td class="mono">{{ r.corrected | frac }}</td>
+              </tr>
+            {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        <div>
+          <table class="data-table compact">
+            <thead><tr><th>节点</th><th>净补水(升)</th><th>配平残差(分数升)</th></tr></thead>
+            <tbody>
+            {% for mk in rv.makeups %}
+              <tr class="{% if rv.report.residuals[mk.node] != 0 %}row-warn{% endif %}">
+                <td class="mono strong">{{ mk.node }}</td>
+                <td class="mono">{{ mk.liters }}</td>
+                <td class="mono {% if rv.report.residuals[mk.node] != 0 %}warn-text strong{% else %}ok-text{% endif %}">
+                  {{ rv.report.residuals[mk.node] | frac }}
+                </td>
+              </tr>
+            {% endfor %}
+            </tbody>
+          </table>
+          <p class="muted small">残差 = 校正流出 − 校正流入 − 净补水；等于 0 即满足“校正流入 + 净补水 = 校正流出”。</p>
+        </div>
+      </div>
+    </details>
+  </div>
+  {% endfor %}
+</section>
+
+{# ---------------- 退回/操作日志 ---------------- #}
+<section class="card" id="logs">
+  <div class="card-head"><h2>上传与退回日志</h2>
+    <span class="muted small">新报按标定倍率无法配平时整份退回，不入库、不覆盖原轮次与结论</span>
+  </div>
+  <div class="table-wrap">
+  <table class="data-table">
+    <thead><tr><th>时间</th><th>轮次</th><th>来源/文件</th><th>动作</th><th>结果</th><th>原因/说明</th></tr></thead>
+    <tbody>
+    {% for log in logs %}
+      <tr class="log-{{ log.status }}">
+        <td class="mono small">{{ log.created_at }}</td>
+        <td class="mono">{{ log.round_no if log.round_no is not none else '—' }}</td>
+        <td class="small">{{ log.filename or '—' }}</td>
+        <td class="mono small">{{ log.action }}</td>
+        <td>
+          {% if log.status == 'rejected' %}<span class="badge badge-danger">已退回</span>
+          {% elif log.status == 'accepted' %}<span class="badge badge-ok">已接受</span>
+          {% else %}<span class="badge badge-muted">记录</span>{% endif %}
+        </td>
+        <td class="small log-reason">{{ log.reason }}</td>
+      </tr>
+    {% else %}
+      <tr><td colspan="6" class="empty">暂无日志。</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</section>
+{% endblock %}

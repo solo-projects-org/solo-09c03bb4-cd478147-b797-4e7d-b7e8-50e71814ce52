@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block title %}判定方法与规则 · 循环水水表倍率核查台{% endblock %}
+{% block content %}
+<section class="page-head">
+  <div>
+    <h1>判定方法与归档规则</h1>
+    <p class="subtitle">本页说明水量平衡方程、倍率可唯一性判定、替代示例构造与新报退回规则。</p>
+  </div>
+</section>
+
+<section class="card prose">
+  <h2>1. 数据模型</h2>
+  <ul>
+    <li><b>管段（水表）</b>：表号、起节点、终节点、标定倍率。标定倍率是<b>正分数</b>（如 <code>3/2</code>、<code>5/4</code>），SQLite 以分子/分母整数保存。</li>
+    <li><b>轮次</b>：每轮包含每只表的读数（整数升）与每个节点的净补水量 <code>b = 补水 − 外排</code>（整数升，可为负）。</li>
+    <li>同一只表在所有轮次共用一个倍率 <code>k<sub>j</sub></code>；第 r 轮校正水量为 <code>x<sub>rj</sub> · k<sub>j</sub></code>。</li>
+  </ul>
+
+  <h2>2. 逐节点配平方程</h2>
+  <p>对第 r 轮节点 n，令管段方向为 起节点 → 终节点，则：</p>
+  <div class="formula">
+    Σ<sub>起节点=n</sub> x<sub>rj</sub> k<sub>j</sub> − Σ<sub>终节点=n</sub> x<sub>rj</sub> k<sub>j</sub> = b<sub>rn</sub>
+  </div>
+  <p>等价于业务表述“校正流入 + 净补水 = 校正流出”。所有运算使用 Python
+    <code>fractions.Fraction</code> 精确分数，避免浮点误判；页面展示的小数仅为近似。</p>
+
+  <h2>3. 新报退回规则</h2>
+  <p>上传 CSV 或手工保存一轮时，系统先用<b>当前标定倍率</b>逐节点求残差
+    <code>残差 = 校正流出 − 校正流入 − 净补水</code>：</p>
+  <ul>
+    <li>所有节点残差均为 0 → 接受该轮（新轮次入库；轮次号已存在则整轮替换），分析结果按全部已接受轮次重算；</li>
+    <li>任一节点残差非 0 → <b>整份退回</b>：不写入读数/补水、不覆盖已有轮次、不改动归档结论，只在“上传与退回日志”中记录原因。即“新报若按标定倍率无法配平，就退回并沿用原试验和结论”。</li>
+  </ul>
+
+  <h2>4. 倍率能否唯一确定</h2>
+  <p>把 R 轮 × N 节点的方程堆叠为线性方程组 <code>A k = b</code>（未知量为 M 只表的倍率）。
+    对 A 做精确高斯-约当消元得到秩与零空间基 <code>z<sub>1</sub>, …, z<sub>ν</sub></code>：</p>
+  <ul>
+    <li>若对某只表 j，所有零空间基向量在第 j 个分量上都为 0，则任何可行解中 k<sub>j</sub> 都相同 → <b>倍率可唯一确定</b>。由于已接受轮次均按标定倍率配平，标定向量本身就是解，故唯一确定的值必然等于标定值（即平衡数据确认了该标定倍率）。</li>
+    <li>若存在零空间方向在第 j 分量非零，则 k<sub>j</sub> 可沿该方向变化 → <b>不能唯一确定</b>，归档前需用标准容器复测。</li>
+  </ul>
+  <p>典型情形：两只并联表位于同一对节点之间，且各轮读数保持固定比例，其系数列成固定倍数，
+    方程只能约束两者倍率的线性组合，单独定值不可能。</p>
+
+  <h2>5. 不可定值表的替代示例</h2>
+  <p>对每只不能定值的表 j，取零空间方向 z（缩放为互质整数向量并翻转使 z<sub>j</sub> &gt; 0），
+    以标定倍率向量 k⁰（严格正且满足方程）为基点，选择
+    <code>λ = ½ · min<sub>zᵢ&lt;0</sub> k⁰ᵢ / (−zᵢ)</code>（无负分量时取 1/2），构造：</p>
+  <div class="formula">k′ = k⁰ + λ z</div>
+  <ul>
+    <li>因 z ∈ ker A，有 <code>A k′ = A k⁰ = b</code>，各轮各节点仍然配平（页面给出逐轮残差复核）；</li>
+    <li>步长取安全上界的一半，保证所有 <code>k′<sub>i</sub> &gt; 0</code>；</li>
+    <li>因 λ ≠ 0 且 z<sub>j</sub> ≠ 0，目标表倍率 <code>k′<sub>j</sub> ≠ k⁰<sub>j</sub></code>。</li>
+  </ul>
+  <p>该示例只是“数据不足以定值”的数学反例，<b>不会</b>写回台账或替换标定倍率；
+    复测应以标准容器实测结果为准。</p>
+
+  <h2>6. 启动方式</h2>
+  <ul>
+    <li>Docker Compose：<code>docker compose up --build</code>，浏览器打开 <code>http://localhost:8000</code>，自动载入带样例的试验。</li>
+    <li>本地开发：<code>pip install -r requirements.txt</code> 后 <code>python -m app.server</code>（默认端口 8000，可用 <code>PORT</code> 覆盖；<code>DB_PATH</code> 可指定 SQLite 文件）。</li>
+    <li>自测：<code>python -m unittest discover -s tests -v</code>；端到端脚本 <code>python scripts/selfcheck.py</code>。</li>
+  </ul>
+</section>
+{% endblock %}

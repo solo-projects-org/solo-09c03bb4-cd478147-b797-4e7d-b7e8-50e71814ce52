@@ -1,0 +1,12 @@
+# 运行数据与缓存
+/data/
+*.db
+*.sqlite
+__pycache__/
+**/__pycache__/
+*.py[cod]
+.venv/
+venv/
+/tmp/
+*.log
+.DS_Store
